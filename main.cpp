@@ -30,20 +30,19 @@ std::vector<char> hack(const std::vector<char> &original,
   auto it = std::copy(original.begin(), original.end(), result.begin());
   std::copy(injection.begin(), injection.end(), it);
 
-  /*
-   * Внимание: код ниже крайне не оптимален.
-   * В качестве доп. задания устраните избыточные вычисления
-   */
+  // Вычисляем crc32 для исходной строки с дополнением
+  const uint32_t injectionCrc32 = crc32(result.data(), original.size() + injection.size());
   const size_t maxVal = std::numeric_limits<uint32_t>::max();
   
   for (size_t i = 0; i < maxVal; ++i) {
-    // Заменяем последние четыре байта на значение i
-    replaceLastFourBytes(result, uint32_t(i));
-    // Вычисляем CRC32 текущего вектора result
-    auto currentCrc32 = crc32(result.data(), result.size());
+    // Вычисляем CRC32 добавки, начиная с известного current
+    auto currentCrc32 = crc32(reinterpret_cast<const char *>(&i), 4, ~injectionCrc32);
 
     if (currentCrc32 == originalCrc32) {
       std::cout << "Success\n";
+      // Заменяем последние четыре байта на значение i
+      replaceLastFourBytes(result, uint32_t(i));
+      std::cout << "Original crc32: " << originalCrc32 << std::endl;
       return result;
     }
     // Отображаем прогресс
@@ -62,6 +61,7 @@ int main(int argc, char **argv) {
               << " <input file> <output file>\n";
     return 1;
   }
+  /*
   const char* test = "He-he-he";
   char head[5]{};
   std::copy_n(test, 5, head);
@@ -75,6 +75,7 @@ int main(int argc, char **argv) {
   std::cout << "CRC32 full with started CRC32 head:" << crc32(tail, 3, crc32(head, 5)) << std::endl;
   std::cout << "CRC32 full with started ~CRC32 head:" << crc32(tail, 3, ~crc32(head, 5)) << std::endl;
   return 0;
+  */
   try {
     const std::vector<char> data = readFromFile(argv[1]);
     const std::vector<char> badData = hack(data, "He-he-he");
