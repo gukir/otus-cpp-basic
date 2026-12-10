@@ -35,6 +35,7 @@ std::vector<char> hack(const std::vector<char> &original,
    * В качестве доп. задания устраните избыточные вычисления
    */
   const size_t maxVal = std::numeric_limits<uint32_t>::max();
+  
   for (size_t i = 0; i < maxVal; ++i) {
     // Заменяем последние четыре байта на значение i
     replaceLastFourBytes(result, uint32_t(i));
@@ -61,7 +62,19 @@ int main(int argc, char **argv) {
               << " <input file> <output file>\n";
     return 1;
   }
-
+  const char* test = "He-he-he";
+  char head[5]{};
+  std::copy_n(test, 5, head);
+  char tail[3]{};
+  std::copy_n(test + 5, 3, tail);
+  std::cout << "Data:" << test << std::endl;
+  std::cout << "CRC32 full:" << crc32(test, 8) << std::endl;
+  std::cout << "Data head:" << head << std::endl;
+  std::cout << "CRC32 head:" << crc32(head, 5) << std::endl;
+  std::cout << "Data tail:" << tail << std::endl;
+  std::cout << "CRC32 full with started CRC32 head:" << crc32(tail, 3, crc32(head, 5)) << std::endl;
+  std::cout << "CRC32 full with started ~CRC32 head:" << crc32(tail, 3, ~crc32(head, 5)) << std::endl;
+  return 0;
   try {
     const std::vector<char> data = readFromFile(argv[1]);
     const std::vector<char> badData = hack(data, "He-he-he");
