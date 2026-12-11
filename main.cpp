@@ -33,16 +33,23 @@ bool checkSuffix(uint32_t suffix, uint32_t part_crc32, uint32_t target_crc32){
   return current_crc32 == target_crc32;
 }
 
-bool claimRange(SearchState& state,
-                uint32_t& out_start, uint32_t& out_end) {
+bool claimRange(SearchState& state, uint32_t& out_start, uint32_t& out_end) {
   std::lock_guard<std::mutex> lock(state.state_mutex);
-  if (state.found || state.next_suffix > max_val) return false;
+  if (state.found || state.next_suffix == max_val) return false;
 
   out_start = state.next_suffix;
-  out_end = std::min(out_start + chunk, max_val);
-  state.next_suffix = out_end + 1;
-  return out_end > out_start;
+  const uint32_t remaining = max_val - out_start;
+  const uint32_t span = std::min(chunk - 1u, remaining);
+  out_end = out_start + span;
+  if (out_end == max_val) {
+    state.next_suffix = max_val;
+  } else {
+    state.next_suffix = out_end + 1u;
+  }
+  return true;
 }
+
+
 
 void processSlice(uint32_t range_start, uint32_t range_end,
                   uint32_t part_crc32, uint32_t target_crc32,
@@ -54,6 +61,7 @@ void processSlice(uint32_t range_start, uint32_t range_end,
       std::lock_guard<std::mutex> lock(state.state_mutex);
       state.winning_value = i;
       state.found = true;
+      break;
     }
     ++num_checked;
     if (num_checked > 1000) {
