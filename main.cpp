@@ -9,14 +9,15 @@
 #include "CRC32.hpp"
 #include "IO.hpp"
 
-constexpr uint32_t max_val = std::numeric_limits<uint32_t>::max();
-constexpr uint32_t chunk = 10000000;
+constexpr uint64_t max_val = std::numeric_limits<uint32_t>::max();
+constexpr uint64_t total_vals = max_val + 1ULL;
+constexpr uint64_t chunk = 10000000;
 
 struct SearchState {
   std::mutex state_mutex;
   std::mutex io_mutex;
-  uint32_t next_suffix = 0;
-  uint32_t checked_counter = 0;
+  uint64_t next_suffix = 0;
+  uint64_t checked_counter = 0;
   bool found = false;
   uint32_t winning_value = 0;
 };
@@ -33,34 +34,29 @@ bool checkSuffix(uint32_t suffix, uint32_t part_crc32, uint32_t target_crc32){
   return current_crc32 == target_crc32;
 }
 
-bool claimRange(SearchState& state, uint32_t& out_start, uint32_t& out_end) {
+bool claimRange(SearchState& state, uint64_t& out_start, uint64_t& out_end) {
   std::lock_guard<std::mutex> lock(state.state_mutex);
-  if (state.found || state.next_suffix == max_val) return false;
+  if (state.found || state.next_suffix > max_val) return false;
 
   out_start = state.next_suffix;
-  const uint32_t remaining = max_val - out_start;
-  const uint32_t span = std::min(chunk - 1u, remaining);
-  out_end = out_start + span;
-  if (out_end == max_val) {
-    state.next_suffix = max_val;
-  } else {
-    state.next_suffix = out_end + 1u;
-  }
+  out_end = std::min(out_start + chunk, total_vals);
+  state.next_suffix = out_end;
   return true;
 }
 
-
-
-void processSlice(uint32_t range_start, uint32_t range_end,
+void processSlice(uint64_t range_start, uint64_t range_end,
                   uint32_t part_crc32, uint32_t target_crc32,
                   SearchState& state) {
   uint32_t num_checked = 0;
-  uint32_t total_checked = 0;
-  for (uint32_t i = range_start; i <= range_end; ++i) {
-    if (checkSuffix(i, part_crc32, target_crc32)){
+  uint64_t total_checked = 0;
+  uint32_t checked_suffix = 0;
+  for (uint64_t i = range_start; i < range_end; ++i) {
+    checked_suffix = static_cast<uint32_t>(i);
+    if (checkSuffix(checked_suffix, part_crc32, target_crc32)){
       std::lock_guard<std::mutex> lock(state.state_mutex);
-      state.winning_value = i;
+      state.winning_value = checked_suffix;
       state.found = true;
+      state.checked_counter += num_checked + 1ULL;
       break;
     }
     ++num_checked;
@@ -68,23 +64,28 @@ void processSlice(uint32_t range_start, uint32_t range_end,
       {
         std::lock_guard<std::mutex> lock(state.state_mutex);
         state.checked_counter += num_checked;
-        num_checked = 0;
         total_checked = state.checked_counter;
+        if (state.found) break;
       }
+      num_checked = 0;
       {
         std::lock_guard<std::mutex> io_lock(state.io_mutex);
         std::cout << "progress: "
-                  << static_cast<double>(total_checked) / static_cast<double>(max_val)
+                  << static_cast<double>(total_checked) / static_cast<double>(total_vals)
                   << std::endl;
       }
     }
+  }
+  if (num_checked){
+    std::lock_guard<std::mutex> lock(state.state_mutex);
+    state.checked_counter += num_checked;
   }
 }
 
 void workerLoop(uint32_t part_crc32, uint32_t target_crc32,
                 SearchState &state) {
-  uint32_t range_start = 0;
-  uint32_t range_end = 0;
+  uint64_t range_start = 0;
+  uint64_t range_end = 0;
 
   while (claimRange(state, range_start, range_end)) {
     processSlice(range_start, range_end, part_crc32, target_crc32, state);
